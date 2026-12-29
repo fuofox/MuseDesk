@@ -820,6 +820,8 @@ class Workspace:
             )
             if any(path.resolve() != path for path in backups):
                 raise ValueError("账号配置存档目录路径无效。")
+            if self._account_views and hasattr(self._account_views, "delete_profiles"):
+                self._account_views.delete_profiles([profile, *backups])
             for path in [profile, *backups]:
                 if path.exists():
                     rmtree(path)

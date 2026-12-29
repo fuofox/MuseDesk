@@ -65,6 +65,14 @@ export function App({ onLocked }: { onLocked: () => void }) {
   const { data, setNotice, notice, busy, editor, edit, act, run, dark, themePref, railCollapsed, setRailCollapsed,
           commitSnapshot, updateUi, copyText, copiedKey, openingId, quotaProgress, cancelQuotaRefresh,
           sync, scheduleQuota, quotaRunning, prepareContext, setSelectedProxy } = workspace
+  useEffect(() => {
+    const openExternal = (event: Event) => {
+      const id = (event as CustomEvent<unknown>).detail
+      if (typeof id === 'string') void act('openAccount', { id }, '')
+    }
+    window.addEventListener('musedeskexternal', openExternal)
+    return () => window.removeEventListener('musedeskexternal', openExternal)
+  }, [act])
   const { binding, setBinding, setProxySearch, setSourceFilter, setProxyFilter, setClashFilter, setClashExclude } = filters
   const updates = useUpdates(data)
   const { release, prepared, checkVersion } = updates
@@ -243,7 +251,7 @@ export function App({ onLocked }: { onLocked: () => void }) {
     ...accounts.map(a => ({ name: a.name, hint: a.unread ? '回复已结束' : a.group || '账号',
       terms: [a.group, a.note, names[a.browser], accountMeta.get(a.id)?.effectiveIp, accountMeta.get(a.id)?.proxy?.name, '账号'].join(' '), run: () => switchAccount(a) })),
     ...(previous ? [{ name: '返回上一个账号', hint: previous.name, terms: '切换', run: goBack }] : []),
-    ...(activeAccount ? [{ name: '截图提问', hint: '框选区域', terms: '截图', run: takeScreenshot }] : []),
+    ...(activeAccount && data?.capabilities?.screenshot !== false ? [{ name: '截图提问', hint: '框选区域', terms: '截图', run: takeScreenshot }] : []),
     ...(quickSearch.trim() ? proxies : []).map(p => ({ name: p.name, hint: '代理', terms: [p.exitIp, p.host, p.sourceLabel].join(' '), run: () => {
       setSourceFilter('all'); setProxyFilter('all'); setProxySearch(p.name); void goTo('proxies')
     } })),
@@ -351,7 +359,7 @@ export function App({ onLocked }: { onLocked: () => void }) {
           <button className="embedded-tool" disabled={!!busy} title="分离到独立窗口" aria-label="分离到独立窗口"
             onClick={() => void act('detach', { id: activeAccount.id }, '')}><PanelsTopLeft size={16} /></button>
           <button type="button" className="embedded-tool" aria-label="截图提问" title="框选截图放入对话，Esc 取消"
-            disabled={!!busy} onClick={takeScreenshot}><Camera size={15} /></button>
+            disabled={!!busy || data?.capabilities?.screenshot === false} onClick={takeScreenshot}><Camera size={15} /></button>
           <button className="embedded-tool" type="button" aria-label="命令面板" title="命令面板 (Ctrl+K)" disabled={!!busy}
             onClick={() => quickOpen ? closeQuickPicker() : openQuickPicker()}><Search size={15} /></button>
           <button className="embedded-tool" type="button" aria-label="刷新当前页" title="刷新当前页" disabled={!!busy}
@@ -433,14 +441,16 @@ export function App({ onLocked }: { onLocked: () => void }) {
           {data?.hasPassword && <button className="nav quiet-nav" disabled={!!busy} onClick={lockDesk}>
             <span className="nav-label">锁定工作台</span></button>}
           <button className="nav quiet-nav" disabled={!data || !!busy} onClick={() => void act('hideToTray', {}, '')}>
-            <span className="nav-label">收起到托盘</span>
+            <span className="nav-label">{data?.platform === 'darwin' ? '最小化到 Dock' : '收起到托盘'}</span>
           </button>
         </div>
       </aside>
 
       <main className="workspace">
         {data?.platform === 'darwin' && <div role="status" className="macos-preview-notice">
-          macOS 开发版 · 账号使用独立 Chrome / Edge 窗口；内嵌窗口、自动额度巡检和软件更新尚未开放。
+          {data.capabilities?.embeddedBrowser
+            ? 'macOS 开发版 · 已启用独立 WebKit 账号页与额度检测；窗口排列、截图和自动更新仍在开发。'
+            : 'macOS 兼容模式 · 账号使用独立 Chrome / Edge 窗口；内嵌账号页需要 macOS 14 或更高版本。'}
         </div>}
         <header className="heading">
           <div><h1>{title}</h1><p>{descriptions[tab]}</p></div>
@@ -503,7 +513,7 @@ export function App({ onLocked }: { onLocked: () => void }) {
         </header>
 
         {inAccounts && <div className="sub-tabs" role="tablist" aria-label="账号视图">
-          {accountSubTabs.map(item => {
+          {accountSubTabs.filter(item => item.id !== 'windows' || data?.capabilities?.windowArrangement !== false).map(item => {
             const count = item.id === 'windows' && floatingCount > 0 ? floatingCount : null
             return (
               <button key={item.id} type="button" role="tab"
@@ -528,7 +538,7 @@ export function App({ onLocked }: { onLocked: () => void }) {
           </div>
         </section>}
         <ErrorBoundary scope="page" resetKey={tab} onReset={() => setTab('accounts')}>
-        {data && tab === 'windows' && <Windows data={data} busy={!!busy} run={run} change={performanceMode => void updateUi({ performanceMode })} />}
+        {data && tab === 'windows' && data.capabilities?.windowArrangement !== false && <Windows data={data} busy={!!busy} run={run} change={performanceMode => void updateUi({ performanceMode })} />}
         {data && tab === 'quota' && <QuotaCenter accounts={accounts} fresh={freshIds} run={run} now={now} busy={!!busy} />}
         {data && tab === 'inbox' && <Inbox data={data} run={run} busy={!!busy} />}
         {data && tab === 'accounts' && !data.guided && <section className="surface desk-card welcome">

@@ -64,19 +64,19 @@ export function SettingsPage({ data, workspace, updates, setting, setSetting, se
       <section className="surface settings update-panel">
         <h2>Muse Desk · v{data.version}</h2>
         <label><input type="checkbox" checked={!!data.compact} onChange={event => void updateUi({ compact: event.target.checked })} /> 紧凑布局</label>
-        <small className="hint">Ctrl+K 命令面板 · Ctrl+反引号 返回上一个账号 · {data.launcherAvailable ? 'Ctrl+Alt+K 全局唤起' : '全局快捷键不可用，可从托盘唤起'}</small>
-        <label><input type="checkbox" checked={!!data.ui?.autoUpdate}
+        <small className="hint">{data.platform === 'darwin' ? '⌘K 命令面板 · ⌘1–9 切换账号 · ⌘反引号 返回上一个账号' : <>Ctrl+K 命令面板 · Ctrl+反引号 返回上一个账号 · {data.launcherAvailable ? 'Ctrl+Alt+K 全局唤起' : '全局快捷键不可用，可从托盘唤起'}</>}</small>
+        <label><input type="checkbox" checked={!!data.ui?.autoUpdate} disabled={data.capabilities?.selfUpdate === false}
           onChange={e => void updateUi({ autoUpdate: e.target.checked })} /> 启动时及每 24 小时检查软件更新</label>
-        <label><input type="checkbox" checked={!!data.ui?.autoQuota}
+        <label><input type="checkbox" checked={!!data.ui?.autoQuota} disabled={data.capabilities?.automaticQuota === false}
           onChange={e => void updateUi({ autoQuota: e.target.checked })} /> 在账号工作台自动同步额度（每小时，跳过已打开的内嵌页面）</label>
-        <div><button className="button" disabled={updating || prepared} onClick={() => void checkVersion()}>
+        <div><button className="button" disabled={updating || prepared || data.capabilities?.selfUpdate === false} onClick={() => void checkVersion()}>
           {updating ? '处理中…' : '检查更新'}</button> <span role="status">{updateMessage}</span></div>
         {release?.newer && !prepared && <><pre>{release.notes || '暂无版本说明'}</pre>
           {release.digest ? <button className="button" disabled={updating}
             onClick={() => void installVersion(release.version)}>下载 v{release.version}，退出后安装</button> :
             <span>发布包缺少 SHA-256 校验值，无法自动安装。</span>}</>}
       </section>
-      <Modes mode={data.ui?.performanceMode ?? 'balanced'} busy={!!busy} change={performanceMode => void updateUi({ performanceMode })} />
+      {data.platform !== 'darwin' && <Modes mode={data.ui?.performanceMode ?? 'balanced'} busy={!!busy} change={performanceMode => void updateUi({ performanceMode })} />}
       </div>
       <div hidden={setting !== '浏览器与网络'}>
       <form className="surface settings" ref={browserForm} onSubmit={event => {

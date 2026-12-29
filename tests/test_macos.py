@@ -116,6 +116,83 @@ class MacPortTests(unittest.TestCase):
             reveal_path(self.root / "a file.md")
         spawn.assert_called_once_with(["/usr/bin/open", "-R", str((self.root / "a file.md").resolve())])
 
+    def test_webkit_store_ids_are_stable_isolated_and_archivable(self):
+        from backend.macos_views import profile_identifier
+        first = profile_identifier(self.root, "first")
+        self.assertEqual(profile_identifier(self.root, "first"), first)
+        self.assertNotEqual(profile_identifier(self.root, "second"), first)
+        archived = self.root / "profile-backups" / "first-archive"
+        archived.parent.mkdir()
+        (self.root / "profiles/first").rename(archived)
+        self.assertNotEqual(profile_identifier(self.root, "first"), first)
+        self.assertEqual(__import__("json").loads((archived / "webkit/store.json").read_text())["identifier"], first)
+
+    def test_webkit_store_rejects_paths_and_symlinked_records(self):
+        from backend.macos_views import profile_identifier
+        for identifier in ("../outside", "", "a/b"):
+            with self.assertRaises(ValueError): profile_identifier(self.root, identifier)
+        folder = self.root / "profiles/test/webkit"
+        folder.mkdir(parents=True)
+        external = self.root / "external.json"
+        external.write_text('{}')
+        (folder / "store.json").symlink_to(external)
+        with self.assertRaises(ValueError): profile_identifier(self.root, "test")
+        self.assertEqual(external.read_text(), '{}')
+
+    def test_native_capabilities_enable_quota_without_windows_updater(self):
+        from types import SimpleNamespace
+        desk = self.workspace()
+        desk._account_views = SimpleNamespace(sessions={}, active=None, rail_collapsed=True)
+        data = desk.dispatch("snapshot")["data"]
+        self.assertTrue(data["capabilities"]["embeddedBrowser"])
+        self.assertTrue(data["ui"]["autoQuota"])
+        self.assertFalse(data["ui"]["autoUpdate"])
+        self.assertFalse(data["capabilities"]["windowArrangement"])
+
+    def test_native_open_checks_route_before_creating_webview_and_releases_on_failure(self):
+        from unittest.mock import Mock
+        from backend.macos_views import MacAccountViews
+        views = MacAccountViews(None, self.root)
+        views._invoke = lambda function, **kwargs: function()
+        route = Mock()
+        route.__enter__ = Mock(return_value=12345)
+        route.__exit__ = Mock(return_value=False)
+        account = {"id": "test", "name": "test"}
+        with patch("backend.macos_views.direct_route", return_value=route), patch.object(views, "_create") as create:
+            with self.assertRaisesRegex(ValueError, "exit rejected"):
+                views.open(account, None, {}, verify_port=Mock(side_effect=ValueError("exit rejected")))
+            create.assert_not_called()
+        route.__exit__.assert_called_once()
+        self.assertFalse(views.sessions)
+
+    def test_cancelled_quota_does_not_create_native_session(self):
+        from threading import Event
+        from unittest.mock import Mock
+        from backend.macos_views import MacAccountViews
+        views = MacAccountViews(None, self.root)
+        cancelled = Event()
+        cancelled.set()
+        with patch.object(views, "_create") as create:
+            with self.assertRaises(InterruptedError):
+                views.inspect_quota({"id": "test"}, None, {}, cancel_event=cancelled)
+            create.assert_not_called()
+
+    def test_copied_workspaces_do_not_share_webkit_login_store(self):
+        from backend.macos_views import profile_identifier
+        from backend.store import load, write_json
+        desk = self.workspace()
+        write_json(self.root / "workspace.json", load(self.root))
+        original = profile_identifier(self.root, "first")
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        destination = Path(folder.name)
+        desk.choose_destination = lambda: destination
+        result = desk.dispatch("copyWorkspace")
+        self.assertTrue(result["ok"], result)
+        self.assertIn("重新登录", result["data"])
+        self.assertNotEqual(profile_identifier(destination / "MuseDeskData", "first"), original)
+        self.assertEqual(profile_identifier(self.root, "first"), original)
+
 
 if __name__ == "__main__":
     unittest.main()

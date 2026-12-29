@@ -50,7 +50,7 @@ export type Browser = { kind: Kind; path: string; available: boolean; custom: st
 export type ReleaseInfo = { newer: boolean; version: string; notes: string; digest: string }
 export type Snapshot = {
   platform?: string
-  capabilities?: { embeddedBrowser: boolean; automaticQuota: boolean; selfUpdate: boolean }
+  capabilities?: { embeddedBrowser: boolean; automaticQuota: boolean; selfUpdate: boolean; windowArrangement?: boolean; screenshot?: boolean }
   syncRevision: number
   notifications: EventItem[]
   hasPassword: boolean; guided: boolean; projects: Project[]; dataPath: string; interrupted: boolean

@@ -99,7 +99,7 @@ def end_session(data, version):
     log.info("clean exit")
 
 
-def copy_workspace(source, destination):
+def copy_workspace(source, destination, prepare_copy=None):
     source = source.resolve()
     destination = destination.resolve()
     if destination.exists() or destination.is_relative_to(source):
@@ -141,6 +141,8 @@ def copy_workspace(source, destination):
                 or any(digest(source / rel) != digest(stage / rel) for rel in files)
                 or inventory(source) != files):
             raise ValueError("复制期间数据发生变化或校验失败，未启用副本。")
+        if prepare_copy is not None:
+            prepare_copy(stage)
         stage.rename(destination)
     log.info("migration verified files=%d", len(files))
     return len(files)

@@ -13,6 +13,8 @@ def main():
         return
     parser = argparse.ArgumentParser(description="MuseDesk macOS 开发版")
     parser.add_argument("--data-dir", type=Path, help="独立工作区目录（默认使用 Application Support）")
+    parser.add_argument("--external-only", action="store_true", help="仅使用外部浏览器（兼容旧版 macOS）")
+    parser.add_argument("--smoke-test", action="store_true", help="使用临时工作区执行启动验证后退出")
     parser.add_argument("--debug", action="store_true", help="启用 WebKit 调试器")
     options = parser.parse_args()
 
@@ -25,7 +27,9 @@ def main():
     index = ASSETS / "frontend" / "dist" / "index.html"
     if not index.is_file():
         raise SystemExit("请先执行 pnpm --dir frontend install 和 pnpm --dir frontend build。")
-    data_dir = (options.data_dir or DATA).expanduser().resolve()
+    import tempfile
+    temporary = tempfile.TemporaryDirectory(prefix="musedesk-app-smoke-") if options.smoke_test else None
+    data_dir = (Path(temporary.name) if temporary else options.data_dir or DATA).expanduser().resolve()
     data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     with (data_dir / ".instance.lock").open("a") as instance:
         try:
@@ -33,7 +37,7 @@ def main():
         except BlockingIOError:
             raise SystemExit("此 MuseDesk 工作区已打开。") from None
         continuity.start_log(data_dir)
-        interrupted = continuity.begin_session(data_dir, updates.VERSION)
+        interrupted = False if options.smoke_test else continuity.begin_session(data_dir, updates.VERSION)
 
         def choose_backup(name):
             paths = window.create_file_dialog(webview.FileDialog.SAVE if name else webview.FileDialog.OPEN,
@@ -65,14 +69,61 @@ def main():
                                  choose_clash_file=choose_file, choose_skill_files=choose_files,
                                  choose_files=choose_files, choose_skill_folder=choose_folder,
                                  choose_destination=choose_folder, choose_skill_export=choose_export,
-                                 choose_context=lambda: choose_export("context.md"))
+                                 choose_context=lambda: choose_export("context.md"), hide_window=lambda: window.minimize())
         workspace.interrupted = interrupted
         window = webview.create_window("MuseDesk · macOS 开发版", index.as_uri(),
                                        width=1160, height=760, min_size=(850, 590))
         # Only the trusted local workbench receives the native bridge.
         window.expose(workspace.dispatch)
-        webview.start(gui="cocoa", private_mode=True, debug=options.debug)
-        if not workspace.pending_changes:
+        from backend.macos_views import MacAccountViews
+        views = None
+        if not options.external_only and MacAccountViews.available():
+            views = MacAccountViews(window, data_dir, command=workspace.dispatch)
+            workspace._account_views = views
+
+        smoke_result = {}
+
+        def initialize():
+            if views:
+                views.bind_main_shortcuts()
+                from backend.store import load
+                views.set_theme(load(data_dir).get("ui", {}).get("theme", "system"))
+            if options.smoke_test:
+                import json
+                from time import monotonic, sleep
+                try:
+                    if not window.events.loaded.wait(15):
+                        raise RuntimeError("WebKit 页面加载超时")
+                    deadline = monotonic() + 15
+                    while monotonic() < deadline:
+                        if window.evaluate_js("Boolean(document.querySelector('.macos-preview-notice'))"):
+                            break
+                        sleep(0.2)
+                    else:
+                        raise RuntimeError("工作台首次渲染超时")
+                    snapshot = workspace.dispatch("snapshot")
+                    if not snapshot.get("ok") or snapshot["data"].get("platform") != "darwin":
+                        raise RuntimeError("工作台数据桥接失败")
+                    smoke_result.update(ok=True, nativeAccounts=views is not None)
+                except Exception as error:
+                    smoke_result.update(ok=False, error=str(error))
+                finally:
+                    window.destroy()
+
+        def cleanup():
+            workspace.quotas.cancel({})
+            if views:
+                views.shutdown()
+
+        window.events.closing += cleanup
+        webview.start(initialize, gui="cocoa", private_mode=True, debug=options.debug)
+        if options.smoke_test:
+            import json
+            print(json.dumps(smoke_result, ensure_ascii=False))
+            temporary.cleanup()
+            if not smoke_result.get("ok"):
+                raise SystemExit(1)
+        elif not workspace.pending_changes:
             continuity.end_session(data_dir, updates.VERSION)
 
 
