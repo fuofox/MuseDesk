@@ -183,6 +183,7 @@ class MacPortTests(unittest.TestCase):
         desk = self.workspace()
         write_json(self.root / "workspace.json", load(self.root))
         original = profile_identifier(self.root, "first")
+        (self.root / "profiles/first/webkit/cookies.bin").write_bytes(b"encrypted cookie checkpoint")
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         destination = Path(folder.name)
@@ -190,8 +191,55 @@ class MacPortTests(unittest.TestCase):
         result = desk.dispatch("copyWorkspace")
         self.assertTrue(result["ok"], result)
         self.assertIn("重新登录", result["data"])
+        self.assertFalse((destination / "MuseDeskData/profiles/first/webkit/cookies.bin").exists())
         self.assertNotEqual(profile_identifier(destination / "MuseDeskData", "first"), original)
         self.assertEqual(profile_identifier(self.root, "first"), original)
+
+    def test_persistent_cookie_checkpoint_preserves_security_flags_and_omits_session_cookies(self):
+        from types import SimpleNamespace
+        from Foundation import NSDate, NSHTTPCookie
+        from backend.macos_views import MacAccountViews
+        persistent = NSHTTPCookie.cookieWithProperties_({"Name": "login", "Value": "private-token",
+            "Domain": "muse.ai", "Path": "/", "Expires": NSDate.dateWithTimeIntervalSinceNow_(3600),
+            "Secure": "TRUE", "HttpOnly": "TRUE"})
+        transient = NSHTTPCookie.cookieWithProperties_({"Name": "session", "Value": "temporary",
+            "Domain": "muse.ai", "Path": "/"})
+        restored = []
+        class Cookies:
+            def getAllCookies_(self, callback): callback([persistent, transient])
+            def setCookie_completionHandler_(self, cookie, callback):
+                restored.append(cookie)
+                callback()
+        store = Cookies()
+        views = MacAccountViews(None, self.root)
+        views._invoke = lambda function, **kwargs: function()
+        session = {"account": {"id": "test"}, "store_id": "unit-test-store",
+                   "store": SimpleNamespace(httpCookieStore=lambda: store)}
+        with patch.object(secure_storage, "_mac_key", return_value=b"k" * 32):
+            views.save_cookies(session)
+            path = self.root / "profiles/test/webkit/cookies.bin"
+            self.assertNotIn(b"private-token", path.read_bytes())
+            views.restore_cookies(session)
+        self.assertEqual(len(restored), 1)
+        self.assertEqual(restored[0].name(), "login")
+        self.assertEqual(restored[0].value(), "private-token")
+        self.assertTrue(restored[0].isSecure())
+        self.assertTrue(restored[0].isHTTPOnly())
+
+    def test_empty_cookie_store_removes_old_checkpoint_without_keychain_access(self):
+        from types import SimpleNamespace
+        from backend.macos_views import MacAccountViews
+        views = MacAccountViews(None, self.root)
+        views._invoke = lambda function, **kwargs: function()
+        session = {"account": {"id": "test"}, "store_id": "unit-test-store",
+                   "store": SimpleNamespace(httpCookieStore=lambda: SimpleNamespace(getAllCookies_=lambda callback: callback([])))}
+        path = self.root / "profiles/test/webkit/cookies.bin"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"old encrypted state")
+        with patch("backend.macos_views.protect") as protect:
+            views.save_cookies(session)
+            protect.assert_not_called()
+        self.assertFalse(path.exists())
 
 
 if __name__ == "__main__":

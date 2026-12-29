@@ -110,10 +110,49 @@ def main():
                 finally:
                     window.destroy()
 
+        closing = {"ready": False, "working": False}
+
         def cleanup():
-            workspace.quotas.cancel({})
-            if views:
-                views.shutdown()
+            if closing["ready"]:
+                return
+            if closing["working"]:
+                return False
+            closing["working"] = True
+            from threading import Thread
+            def finish():
+                from time import monotonic, sleep
+                try:
+                    workspace.quotas.cancel({})
+                    deadline = monotonic() + 15
+                    while workspace.pending_changes and monotonic() < deadline:
+                        sleep(0.1)
+                    if workspace.pending_changes:
+                        raise ValueError("操作尚未结束，请稍后再退出。")
+                    if views:
+                        for identifier in list(views.sessions):
+                            views.close(identifier)
+                        views.shutdown()
+                    if not options.smoke_test:
+                        continuity.end_session(data_dir, updates.VERSION)
+                    closing["ready"] = True
+                    window.destroy()
+                except Exception as error:
+                    closing["working"] = False
+                    if views:
+                        views._closing = False
+                    continuity.log.error("macOS shutdown failed: %s", type(error).__name__)
+                    from PyObjCTools import AppHelper
+                    message = str(error) if isinstance(error, ValueError) else "保存登录状态失败，请检查目录权限或钥匙串权限后重试。"
+                    def show_error():
+                        import AppKit
+                        alert = AppKit.NSAlert.alloc().init()
+                        alert.setMessageText_("MuseDesk 尚未退出")
+                        alert.setInformativeText_(message)
+                        alert.runModal()
+                    AppHelper.callAfter(show_error)
+            Thread(target=finish, daemon=True).start()
+            # Keep the Cocoa run loop alive for asynchronous cookie checkpoints.
+            return False
 
         window.events.closing += cleanup
         webview.start(initialize, gui="cocoa", private_mode=True, debug=options.debug)
@@ -123,8 +162,6 @@ def main():
             temporary.cleanup()
             if not smoke_result.get("ok"):
                 raise SystemExit(1)
-        elif not workspace.pending_changes:
-            continuity.end_session(data_dir, updates.VERSION)
 
 
 if __name__ == "__main__":

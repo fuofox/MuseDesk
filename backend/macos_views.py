@@ -17,7 +17,8 @@ from backend.account_views import DRAFT_IN_MUSE_JS, UNSENT_WORK_JS
 from backend.browser import MUSE_URL
 from backend.proxy import ConnectHandler, proxy_port
 from backend.quota_parser import CLOSE_SETTINGS_JS, QUOTA_PROBE_JS
-from backend.store import read_json, write_json
+from backend.store import read_json, write_json, write_bytes
+from backend.secure_storage import protect, unprotect
 
 
 @contextmanager
@@ -178,7 +179,7 @@ class MacAccountViews:
             button.setIdentifier_(action)
             toolbar.addSubview_(button)
         session = {"view": view, "panel": panel, "store": store, "delegate": delegate,
-                   "target": target, "route": route, "account": dict(account), "popups": [],
+                   "target": target, "route": route, "account": dict(account), "popups": [], "store_id": value,
                    "last_used": monotonic(), "probe": hidden, "unread": False}
         self.sessions[identifier] = session
         if not hidden:
@@ -226,6 +227,7 @@ class MacAccountViews:
                 if verify_port:
                     verify_port(port)
                 session = self._invoke(lambda: self._create(account, port, route))
+                self.restore_cookies(session)
                 self._invoke(lambda: self._load(session, MUSE_URL))
             except BaseException:
                 self._invoke(lambda: self._dispose(identifier))
@@ -257,10 +259,85 @@ class MacAccountViews:
         session.clear()
         return route
 
+    def _cookie_path(self, session):
+        path = self.data_dir.resolve() / "profiles" / session["account"]["id"] / "webkit" / "cookies.bin"
+        if path.resolve() != path:
+            raise ValueError("账号 Cookie 文件不能使用符号链接。")
+        return path
+
+    def save_cookies(self, session):
+        """Checkpoint only persistent cookies, via public WKHTTPCookieStore APIs."""
+        from Foundation import NSDate
+        complete, result = Event(), []
+        def received(cookies):
+            records = []
+            for cookie in cookies:
+                expiry = cookie.expiresDate()
+                if expiry is None or expiry.timeIntervalSinceNow() <= 0:
+                    continue
+                record = {}
+                for key, value in cookie.properties().items():
+                    record[str(key)] = ({"date": value.timeIntervalSince1970()} if isinstance(value, NSDate)
+                                        else value if isinstance(value, (str, int, float, bool)) else str(value))
+                records.append(record)
+            result.extend(records)
+            complete.set()
+        self._invoke(lambda: session["store"].httpCookieStore().getAllCookies_(received))
+        if not complete.wait(6):
+            raise ValueError("保存账号登录状态超时，请稍后重试关闭。")
+        path = self._cookie_path(session)
+        # Empty profiles need no key and must not generate Keychain prompts.
+        if not result:
+            path.unlink(missing_ok=True)
+            return
+        raw = json.dumps({"version": 1, "cookies": result}, ensure_ascii=False).encode()
+        write_bytes(path, protect(raw, "MuseDesk WebKit cookies " + session["store_id"]))
+
+    def restore_cookies(self, session):
+        from Foundation import NSDate, NSHTTPCookie
+        path = self._cookie_path(session)
+        if not path.is_file():
+            return
+        raw = unprotect(path.read_bytes(), "MuseDesk WebKit cookies " + session["store_id"])
+        try:
+            payload = json.loads(raw)
+            if payload["version"] != 1 or not isinstance(payload["cookies"], list):
+                raise ValueError
+            records = payload["cookies"]
+        except (ValueError, KeyError, TypeError):
+            raise ValueError("账号登录检查点损坏，请重置账号环境或恢复存档。") from None
+        complete, failures = Event(), []
+        def restore():
+            remaining = [len(records)]
+            if not remaining[0]:
+                complete.set()
+                return
+            def restored():
+                remaining[0] -= 1
+                if remaining[0] == 0: complete.set()
+            for record in records:
+                properties = {key: NSDate.dateWithTimeIntervalSince1970_(value["date"])
+                              if isinstance(value, dict) and "date" in value else value
+                              for key, value in record.items()}
+                cookie = NSHTTPCookie.cookieWithProperties_(properties)
+                if cookie is None:
+                    failures.append(True)
+                    restored()
+                elif cookie.expiresDate() is not None and cookie.expiresDate().timeIntervalSinceNow() <= 0:
+                    restored()
+                else:
+                    session["store"].httpCookieStore().setCookie_completionHandler_(cookie, restored)
+        self._invoke(restore)
+        if not complete.wait(6) or failures:
+            raise ValueError("恢复账号登录状态失败，请重置账号环境或恢复存档。")
+
     def close(self, identifier):
         with self._operation:
             if self.sessions.get(identifier, {}).get("quota_probe"):
                 raise ValueError("请等待该账号的额度更新结束后再关闭。")
+            session = self.sessions.get(identifier)
+            if session:
+                self.save_cookies(session)
             route = self._invoke(lambda: self._dispose(identifier))
             if route:
                 route.__exit__(None, None, None)
@@ -396,6 +473,7 @@ class MacAccountViews:
                     if verify_port: verify_port(port)
                     session = self._invoke(lambda: self._create(account, port, route, hidden=True))
                     owned = True
+                    self.restore_cookies(session)
                     self._invoke(lambda: self._load(session, MUSE_URL))
                 except BaseException:
                     self._invoke(lambda: self._dispose(identifier))

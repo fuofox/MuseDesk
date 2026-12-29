@@ -17,6 +17,18 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import webview
+import backend.macos_views as native_views
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+import os
+
+def fixture_protect(raw, purpose):
+    nonce = os.urandom(12)
+    return nonce + AESGCM(b"t" * 32).encrypt(nonce, raw, purpose.encode())
+
+def fixture_unprotect(data, purpose):
+    return AESGCM(b"t" * 32).decrypt(data[:12], data[12:], purpose.encode())
+
+native_views.protect, native_views.unprotect = fixture_protect, fixture_unprotect
 from backend.macos_views import MacAccountViews, profile_identifier
 from backend.macos_workspace import MacWorkspace
 
@@ -67,6 +79,7 @@ def main():
         url = f"http://127.0.0.1:{server.server_port}/"
         def create(account, port=None):
             session = views._invoke(lambda: views._create(account, port, None))
+            views.restore_cookies(session)
             views._invoke(lambda: views._load(session, url))
             wait_for(lambda: views._eval(session, "document.title") == "Local account fixture")
             return session

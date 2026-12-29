@@ -32,6 +32,7 @@ class MacWorkspace(Workspace):
             for parent in (stage / "profiles", stage / "profile-backups"):
                 for path in parent.glob("*/webkit/store.json"):
                     write_json(path, {"identifier": str(uuid4())})
+                    path.with_name("cookies.bin").unlink(missing_ok=True)
         count = continuity.copy_workspace(self.data_dir, destination, prepare_copy=isolate)
         return f"已复制并校验 {count} 个文件到 {destination}。WebKit 登录数据由系统单独管理，副本中的内嵌账号需要重新登录。"
 

@@ -28,6 +28,15 @@ class Fixture(BaseHTTPRequestHandler):
 def child(phase, folder, url):
     import webview
     from backend.macos_views import MacAccountViews
+    import backend.macos_views as native_views
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    import os
+    def protect_fixture(raw, purpose):
+        nonce = os.urandom(12)
+        return nonce + AESGCM(b"t" * 32).encrypt(nonce, raw, purpose.encode())
+    def unprotect_fixture(data, purpose):
+        return AESGCM(b"t" * 32).decrypt(data[:12], data[12:], purpose.encode())
+    native_views.protect, native_views.unprotect = protect_fixture, unprotect_fixture
     account = {"id": "restart-test", "name": "Restart test"}
     window = webview.create_window("MuseDesk · 持久化验证", html="<h1>Local fixture</h1>")
     views = MacAccountViews(window, folder)
@@ -36,6 +45,7 @@ def child(phase, folder, url):
         try:
             if not window.events.loaded.wait(15): raise AssertionError("Window load timeout")
             session = views._invoke(lambda: views._create(account, None, None))
+            views.restore_cookies(session)
             views._invoke(lambda: views._load(session, url))
             deadline = monotonic() + 12
             while monotonic() < deadline:
