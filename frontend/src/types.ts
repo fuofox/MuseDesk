@@ -49,6 +49,8 @@ export type ClashSource = { path: string; label: string; filter: string; exclude
 export type Browser = { kind: Kind; path: string; available: boolean; custom: string }
 export type ReleaseInfo = { newer: boolean; version: string; notes: string; digest: string }
 export type Snapshot = {
+  platform?: string
+  capabilities?: { embeddedBrowser: boolean; automaticQuota: boolean; selfUpdate: boolean }
   syncRevision: number
   notifications: EventItem[]
   hasPassword: boolean; guided: boolean; projects: Project[]; dataPath: string; interrupted: boolean

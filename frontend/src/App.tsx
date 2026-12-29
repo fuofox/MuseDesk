@@ -439,6 +439,9 @@ export function App({ onLocked }: { onLocked: () => void }) {
       </aside>
 
       <main className="workspace">
+        {data?.platform === 'darwin' && <div role="status" className="macos-preview-notice">
+          macOS 开发版 · 账号使用独立 Chrome / Edge 窗口；内嵌窗口、自动额度巡检和软件更新尚未开放。
+        </div>}
         <header className="heading">
           <div><h1>{title}</h1><p>{descriptions[tab]}</p></div>
           <div className="heading-actions">

@@ -7,12 +7,13 @@ import tempfile
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-import win32crypt
+from backend.secure_storage import protect, unprotect
 
 FROZEN = getattr(sys, "frozen", False)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parents[1]
 ASSETS = Path(sys._MEIPASS) if FROZEN else ROOT
-DATA = ROOT / "MuseDeskData"
+DATA = (Path.home() / "Library" / "Application Support" / "MuseDesk"
+        if sys.platform == "darwin" else ROOT / "MuseDeskData")
 BROWSERS = {"chrome": "Chrome", "edge": "Edge"}
 LANGUAGES = {
     "": "跟随系统",
@@ -194,11 +195,11 @@ def seal(credentials):
     if not credentials[0]:
         return None
     raw = json.dumps(credentials, ensure_ascii=False).encode()
-    return base64.b64encode(win32crypt.CryptProtectData(raw, "Muse Desk", None, None, None, 1)).decode()
+    return base64.b64encode(protect(raw, "Muse Desk")).decode()
 
 
 def unseal(value):
     if value is None:
         return "", ""
-    _, raw = win32crypt.CryptUnprotectData(base64.b64decode(value), None, None, None, 1)
+    raw = unprotect(base64.b64decode(value), "Muse Desk")
     return json.loads(raw)

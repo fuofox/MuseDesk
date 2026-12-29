@@ -1,5 +1,4 @@
 from contextlib import contextmanager
-from ctypes import windll
 from functools import lru_cache
 from hashlib import md5, sha256
 from http.client import HTTPConnection, HTTPException
@@ -15,15 +14,20 @@ import subprocess
 from tempfile import TemporaryDirectory
 from threading import Lock
 import time
-import winreg
+import sys
+
+if sys.platform == "win32":
+    from ctypes import windll
+    import winreg
 
 import psutil
 import yaml
 
 from backend.store import ASSETS, FROZEN
-from backend.windows_network import mihomo_network_config
+from backend.network import mihomo_network_config
 
-CORE_NAMES = ("verge-mihomo.exe", "verge-mihomo-alpha.exe", "mihomo.exe")
+CORE_NAMES = (("mihomo", "verge-mihomo", "verge-mihomo-alpha") if sys.platform == "darwin"
+              else ("verge-mihomo.exe", "verge-mihomo-alpha.exe", "mihomo.exe"))
 _spawn_lock = Lock()
 BUILTIN = {"DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE"}
 INFO_NODE = re.compile(r"^\s*(?:[^\w\s]+\s*)?(?:\u5269\u4f59\u6d41\u91cf|\u5269\u9918\u6d41\u91cf|\u5957\u9910\u5230\u671f|\u5230\u671f\u65f6\u95f4|\u8ddd\u79bb\u4e0b\u6b21\u91cd\u7f6e|traffic remaining|expire time)\s*[:\uff1a]", re.I)
@@ -37,6 +41,11 @@ def clash_source_key(value):
 
 
 def verge_homes():
+    if sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+        for name in ("io.github.clash-verge-rev.clash-verge-rev", "clash-verge"):
+            yield base / name
+        return
     if base := os.environ.get("APPDATA"):
         for name in ("io.github.clash-verge-rev.clash-verge-rev", "io.github.clash-verge-rev.clash-verge-rev.dev", "clash-verge"):
             yield Path(base) / name
@@ -72,6 +81,11 @@ def verge_profiles():
 
 
 def installation_dirs():
+    if sys.platform == "darwin":
+        yield Path("/Applications/Clash Verge.app/Contents/MacOS")
+        yield Path("/opt/homebrew/bin")
+        yield Path("/usr/local/bin")
+        return
     uninstall = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
     for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
         for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
@@ -331,16 +345,16 @@ def _listener(port, name):
 
 def _spawn_core(core, directory, path):
     with _spawn_lock:
-        if FROZEN:
+        if FROZEN and sys.platform == "win32":
             windll.kernel32.SetDllDirectoryW(None)
         try:
             return subprocess.Popen(
                 [str(core), "-d", directory, "-f", str(path)], cwd=directory,
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                creationflags=subprocess.CREATE_NO_WINDOW,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
         finally:
-            if FROZEN:
+            if FROZEN and sys.platform == "win32":
                 windll.kernel32.SetDllDirectoryW(str(ASSETS))
 
 
@@ -351,6 +365,8 @@ def _wait_for_ports(process, ports):
             connections = psutil.Process(process.pid).net_connections(kind="tcp")
         except psutil.NoSuchProcess:
             break
+        except psutil.AccessDenied:
+            raise ValueError("无法读取 Mihomo 监听状态，请检查当前用户的进程访问权限。") from None
         listening = {c.laddr.port for c in connections
                      if c.status == psutil.CONN_LISTEN and c.laddr.ip == "127.0.0.1"}
         if ports <= listening:

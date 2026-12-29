@@ -1,26 +1,34 @@
 from contextlib import nullcontext
-from ctypes import windll
 import os
 from pathlib import Path
 import subprocess
 import sys
 import time
-import winreg
 
 import psutil
-import win32con
-import win32gui
-import win32process
+if sys.platform == "win32":
+    from ctypes import windll
+    import winreg
+    import win32con
+    import win32gui
+    import win32process
 
 from backend.proxy import proxy_port
 from backend.store import BROWSERS, FROZEN, ROOT, load, read_json, write_json
 
 MUSE_URL = "https://muse.ai/"
-EXECUTABLES = {"chrome": "chrome.exe", "edge": "msedge.exe"}
+EXECUTABLES = ({"chrome": "Google Chrome", "edge": "Microsoft Edge"}
+               if sys.platform == "darwin" else {"chrome": "chrome.exe", "edge": "msedge.exe"})
 
 
 def detect_browser(kind):
     executable = EXECUTABLES[kind]
+    if sys.platform == "darwin":
+        for base in (Path("/Applications"), Path.home() / "Applications"):
+            path = base / f"{executable}.app" / "Contents" / "MacOS" / executable
+            if path.is_file():
+                return str(path)
+        return ""
     for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
         try:
             with winreg.OpenKey(hive, rf"Software\Microsoft\Windows\CurrentVersion\App Paths\{executable}") as key:
@@ -64,6 +72,8 @@ def running(data_dir, account_id):
 
 
 def window_handles(pid):
+    if sys.platform == "darwin":
+        return [pid] if psutil.pid_exists(pid) else []
     handles = []
 
     def collect(handle, _):
@@ -81,6 +91,11 @@ def window_handles(pid):
 
 
 def focus(pid):
+    if sys.platform == "darwin":
+        subprocess.run(["/usr/bin/osascript", "-e",
+                        f'tell application "System Events" to set frontmost of first process whose unix id is {int(pid)} to true'],
+                       check=False, capture_output=True, timeout=5)
+        return "浏览器已打开，可从 Dock 切换。"
     handles = window_handles(pid)
     if not handles:
         return "浏览器已启动，窗口正在准备。"
@@ -96,6 +111,12 @@ def focus(pid):
 
 
 def close_windows(pid):
+    if sys.platform == "darwin":
+        try:
+            psutil.Process(pid).terminate()
+        except psutil.NoSuchProcess:
+            pass
+        return
     handles = window_handles(pid)
     if not handles:
         raise ValueError("浏览器暂时没有可关闭的窗口，请稍后重试。")
@@ -111,7 +132,7 @@ def start_worker(data_dir, account_id):
     args = ["--browser-worker"] if FROZEN else ["-m", "backend.browser"]
     env = {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"} if FROZEN else None
     worker = subprocess.Popen([sys.executable, *args, str(data_dir), account_id],
-                              cwd=ROOT, env=env, creationflags=subprocess.CREATE_NO_WINDOW)
+                              cwd=ROOT, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         record = read_json(path, {})
@@ -147,7 +168,7 @@ def serve_browser(data_dir, account_id):
         else:
             args.append("--no-proxy-server")
         path = runtime_path(data_dir, account_id)
-        if FROZEN:
+        if FROZEN and sys.platform == "win32":
             windll.kernel32.SetDllDirectoryW(None)
         with subprocess.Popen([*args, MUSE_URL]) as process:
             try:

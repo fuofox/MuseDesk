@@ -36,7 +36,7 @@ export function useWorkspaceSync(busy: string, onError: (message: string) => voi
   }, [])
 
   const sync = useCallback(async () => {
-    if (!window.pywebview || document.hidden) return
+    if (!window.pywebview || (document.hidden && current.current)) return
     if (pending.current) {
       queued.current = true
       return

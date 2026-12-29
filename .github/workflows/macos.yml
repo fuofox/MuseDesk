@@ -1,0 +1,33 @@
+name: macOS development checks
+on:
+  push:
+    branches: [main, 'feat/macos-*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: python -m pip install -r requirements.txt
+      - run: pnpm --dir frontend install --frozen-lockfile
+      - run: pnpm --dir frontend test
+      - run: pnpm --dir frontend build
+      - run: python -m unittest discover -s tests -p test_macos.py -v
+      - run: python -m unittest discover -s tests -p test_services.py -v
+      - run: python -m unittest discover -s tests -p test_runtime_sync.py -v
+      - run: python -m unittest discover -s tests -p test_consistency.py -v

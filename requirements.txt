@@ -1,5 +1,7 @@
 pywebview>=6.0,<7
-pywin32>=310,<400
+pywin32>=310,<400; sys_platform == "win32"
+keyring>=25,<26; sys_platform == "darwin"
+cryptography>=44,<47; sys_platform == "darwin"
 psutil>=7,<8
 pystray==0.19.5
 Pillow>=12,<13

@@ -31,7 +31,8 @@ from backend.skills import (
     skills_dir,
 )
 from backend.store import BROWSERS, DATA, load, write_bytes
-from backend.windows_network import outbound_network
+from backend.network import outbound_network
+from backend.platform_support import open_path, reveal_path
 
 
 PARAMETER = re.compile(r"\{\{\s*([\w.-]{1,32})\s*\}\}")
@@ -171,7 +172,7 @@ class Workspace:
             "checkAllProxies": lambda p: self.proxies.check_proxies(ids=p.get("ids")),
             "recoverSettings": self._recover_settings,
             "copyWorkspace": self._copy_workspace,
-            "openLog": lambda _: os.startfile(self.data_dir / "runtime" / "desktop.log"),
+            "openLog": lambda _: open_path(self.data_dir / "runtime" / "desktop.log"),
             "resumeSession": self._resume_session,
             "editAccounts": lambda p: self._dashboard(dashboard.edit_accounts, p),
             "notifications": lambda p: self._dashboard(dashboard.manage_notifications, p),
@@ -270,7 +271,7 @@ class Workspace:
             return {"ok": False, "error": "操作参数无效，请刷新后重试。"}
         except Exception as error:
             continuity.log.error("command=%s failure=%s", command if command in methods else "other", type(error).__name__)
-            return {"ok": False, "error": "本地操作失败，请检查程序目录权限与 Windows 用户。"}
+            return {"ok": False, "error": "本地操作失败，请检查程序目录权限与当前系统用户。"}
 
     def _dashboard(self, change, payload):
         workspace = load(self.data_dir)
@@ -712,13 +713,13 @@ class Workspace:
         if os.name == "nt":
             subprocess.Popen(["explorer.exe", f"/select,{detail['path']}"])
         else:
-            os.startfile(detail["dirPath"])
+            reveal_path(detail["path"])
         return "已在文件管理器中定位该 Skill，可直接拖入 Muse 对话框上传。"
 
     def _open_skills_dir(self, _):
         path = skills_dir(self.data_dir)
         path.mkdir(parents=True, exist_ok=True)
-        os.startfile(path)
+        open_path(path)
         return ""
 
     def _leave_embedded(self, _):
@@ -886,13 +887,13 @@ class Workspace:
         path = self.choose_clash_file(kind) if self.choose_clash_file else None
         if not path:
             return None
-        if not path.is_file() or path.name.lower() != EXECUTABLES[kind]:
+        if not path.is_file() or path.name.casefold() != EXECUTABLES[kind].casefold():
             raise ValueError(f"请选择 {EXECUTABLES[kind]}。")
         return str(path)
 
     def _open_data_dir(self, _):
         self.data_dir.mkdir(parents=True, exist_ok=True)
-        os.startfile(self.data_dir)
+        open_path(self.data_dir)
         return ""
 
     def _save_browsers(self, payload):
@@ -901,7 +902,7 @@ class Workspace:
         for kind in BROWSERS:
             value = payload.get(kind, "").strip().strip('"')
             if value and (not Path(value).is_absolute() or not Path(value).is_file()
-                          or Path(value).name.lower() != {"chrome": "chrome.exe", "edge": "msedge.exe"}[kind]):
+                          or Path(value).name.casefold() != EXECUTABLES[kind].casefold()):
                 raise ValueError(f"请选择有效的 {BROWSERS[kind]} 程序路径。")
             if value:
                 paths[kind] = value
