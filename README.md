@@ -1,3 +1,5 @@
+> **macOS 移植开发中：** 运行方式、已实现功能及当前限制见 [macOS 开发文档](docs/macos.md)。Windows 版本保留原入口。
+
 <div align="center">
 
 <img src="assets/musedesk.png" width="96" height="96" alt="Muse Desk" />

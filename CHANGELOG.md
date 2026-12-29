@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+- 新增 macOS 开发入口与原生 WebKit 内嵌账号页，每账号独立持久数据仓库和代理路由。
+- macOS 接入额度探针、Skill 草稿、对话书签、文件上传下载、工作台锁定和原生快捷键。
+- 新增 Keychain 支持的本地加密、Finder 操作及 Chrome / Edge 独立配置回退模式。
+- 新增 macOS 应用、DMG、ZIP 与校验文件构建，以及 Apple Silicon / Intel CI。
+- 为持久 Cookie 增加钥匙串加密检查点与异步退出保存，解决快速退出时 Cookie 尚未落盘的问题；会话 Cookie 不跨重启恢复。
+- 修复 WebKit 后台启动时首次快照被可见性检查跳过的问题；复制工作区时隔离 WebKit 仓库标识。
+
 ## [1.2.5] - 2026-12-22
 
 - 代理池新增深度检测，区分握手、认证、目标连接、HTTPS 和出口问题。

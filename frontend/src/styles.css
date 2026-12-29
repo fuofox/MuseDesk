@@ -690,3 +690,5 @@ dialog .notice { margin: 12px 0 0; }
 .diagnostic-row { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
 .diagnostic-row .hint { margin: 3px 0 0; overflow-wrap: anywhere; }
 .proxy-row .pool-actions { display: grid; grid-template-columns: repeat(2, auto); }
+
+.macos-preview-notice { padding: 10px 16px; margin: 8px 16px; border: 1px solid #d49b37; border-radius: 8px; font-size: 12px; line-height: 1.6; }

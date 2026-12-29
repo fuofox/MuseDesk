@@ -1,6 +1,8 @@
-from ctypes import byref, c_int, c_uint32, c_void_p, sizeof, windll
+from ctypes import byref, c_int, c_uint32, c_void_p, sizeof
 import sys
-import winreg
+if sys.platform == "win32":
+    from ctypes import windll
+    import winreg
 
 DARK_BG = "#0f1116"
 LIGHT_BG = "#f7f8fa"
@@ -25,6 +27,8 @@ def _colorref(hex_color: str) -> int:
 
 def system_prefers_dark() -> bool:
     """Read Windows app light/dark preference from the current user's Personalize registry key."""
+    if sys.platform != "win32":
+        return False
     try:
         with winreg.OpenKey(
             winreg.HKEY_CURRENT_USER,
@@ -47,7 +51,7 @@ def resolve_dark_mode(theme: str | None) -> bool:
 
 def apply_native_dark_titlebar(hwnd: int, dark: bool) -> bool:
     """Enable or disable Windows immersive dark title bar and matching frame colors."""
-    if not hwnd:
+    if sys.platform != "win32" or not hwnd:
         return False
     try:
         handle = c_void_p(int(hwnd))
