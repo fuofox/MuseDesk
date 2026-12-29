@@ -104,6 +104,28 @@ def main():
                     snapshot = workspace.dispatch("snapshot")
                     if not snapshot.get("ok") or snapshot["data"].get("platform") != "darwin":
                         raise RuntimeError("工作台数据桥接失败")
+                    if views:
+                        # Exercise dynamically bundled WebKit/Network APIs too,
+                        # without loading any external site or using real data.
+                        account = {"id": "packaged-smoke", "name": "Packaged smoke"}
+                        session = views._invoke(lambda: views._create(account, 9, None))
+                        def load_fixture():
+                            from Foundation import NSURL
+                            session["view"].loadHTMLString_baseURL_(
+                                "<!doctype html><title>Packaged native fixture</title><p>Local test</p>",
+                                NSURL.URLWithString_("https://musedesk-test.invalid/"))
+                        views._invoke(load_fixture)
+                        deadline = monotonic() + 10
+                        while monotonic() < deadline:
+                            if views._eval(session, "document.title") == "Packaged native fixture":
+                                break
+                            sleep(0.2)
+                        else:
+                            raise RuntimeError("原生账号容器未能渲染")
+                        if views._eval(session, "typeof window.pywebview") != "undefined":
+                            raise RuntimeError("账号页面不应暴露原生桥接")
+                        views.close(account["id"])
+                        views.delete_profiles([data_dir / "profiles" / account["id"]])
                     smoke_result.update(ok=True, nativeAccounts=views is not None)
                 except Exception as error:
                     smoke_result.update(ok=False, error=str(error))

@@ -1,7 +1,7 @@
 name: macOS development checks
 on:
   push:
-    branches: [main, 'feat/macos-*']
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
